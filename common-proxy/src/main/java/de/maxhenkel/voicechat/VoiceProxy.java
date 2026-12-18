@@ -10,12 +10,16 @@ import de.maxhenkel.voicechat.util.BackendServer;
 import de.maxhenkel.voicechat.util.PingManager;
 
 import java.net.InetSocketAddress;
+import java.net.SocketAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
 
 public abstract class VoiceProxy {
 
@@ -34,16 +38,17 @@ public abstract class VoiceProxy {
     private final VoiceChatLogger voiceChatLogger;
     protected VoiceProxyServer voiceProxyServer;
     private ProxyConfig voiceProxyConfig;
+    private final List<BackendHostResolver> backendHostResolvers = new CopyOnWriteArrayList<>();
 
     public VoiceProxy(VoiceChatLogger logger) {
         voiceChatLogger = logger;
     }
 
     /**
-     * Determine which SocketAddress is used by the player to communicate with the game server
+     * Determine the host for the voice server associated with the player's current backend.
      *
      * @param playerUUID Which player to find the socket for
-     * @return The SocketAddress used for game traffic between the game server and the proxy, which may be unresolved, <code>null</code> if the player is not connected to a backend server
+     * @return The backend address, which may be unresolved, or <code>null</code> if there is no usable address
      */
     public abstract InetSocketAddress getDefaultBackendSocket(UUID playerUUID);
 
@@ -58,6 +63,60 @@ public abstract class VoiceProxy {
     public abstract Path getDataDirectory();
 
     public abstract List<BackendServer> getBackendServers();
+
+    /**
+     * Adds a resolver that provides the host of a backend's voice chat server.
+     * The proxy needs one when the backend's game connection uses a Unix domain socket, which has no IP address.
+     * Entries in <code>backend_hosts</code> take precedence, then the first resolver that knows the backend.
+     */
+    public void addBackendHostResolver(BackendHostResolver resolver) {
+        backendHostResolvers.add(Objects.requireNonNull(resolver, "resolver"));
+    }
+
+    public void removeBackendHostResolver(BackendHostResolver resolver) {
+        backendHostResolvers.remove(resolver);
+    }
+
+    protected InetSocketAddress getBackendVoiceAddress(String serverName, Supplier<? extends SocketAddress> gameAddress) {
+        String host = getConfig().backendHosts.get().get(serverName);
+        if (isBlank(host)) {
+            for (BackendHostResolver resolver : backendHostResolvers) {
+                try {
+                    host = resolver.resolve(serverName);
+                } catch (RuntimeException e) {
+                    getLogger().error("Failed to resolve the voice host of backend '{}'", serverName, e);
+                }
+                if (!isBlank(host)) {
+                    break;
+                }
+            }
+        }
+        if (!isBlank(host)) {
+            // The handshake and ping command supply the UDP port. The bridge resolves the host.
+            return InetSocketAddress.createUnresolved(host.trim(), 0);
+        }
+
+        SocketAddress address;
+        try {
+            address = gameAddress.get();
+        } catch (UnsupportedOperationException e) {
+            // Velocity throws from ServerInfo#getAddress() for backends that use a Unix domain socket.
+            return null;
+        }
+        return address instanceof InetSocketAddress ? (InetSocketAddress) address : null;
+    }
+
+    private static String formatBackendAddress(SocketAddress address) {
+        if (address instanceof InetSocketAddress && ((InetSocketAddress) address).getPort() == 0) {
+            // Configured and resolved voice hosts have no port, the ping command takes it as an argument
+            return ((InetSocketAddress) address).getHostString();
+        }
+        return String.valueOf(address);
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.trim().isEmpty();
+    }
 
     /**
      * Returns which port to use for the VoiceProxyServer
@@ -152,7 +211,7 @@ public abstract class VoiceProxy {
             }
             sender.sendMessage("Servers available to ping:");
             for (BackendServer backendServer : backendServers) {
-                sender.sendMessage(String.format("  - %s (%s)", backendServer.getName(), backendServer.getAddress()));
+                sender.sendMessage(String.format("  - %s (%s)", backendServer.getName(), formatBackendAddress(backendServer.getAddress())));
             }
             sender.sendMessage("Usage: /voicechatproxy ping <server name> <voice chat port>");
             return;

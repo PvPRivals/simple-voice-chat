@@ -6,6 +6,13 @@ public class BungeecordPlugin extends Plugin {
 
     private SimpleVoiceChatBungeecord simpleVoiceChatBungeecord;
 
+    /**
+     * @return the voice chat proxy, or <code>null</code> while the plugin is disabled
+     */
+    public VoiceProxy getVoiceProxy() {
+        return simpleVoiceChatBungeecord;
+    }
+
     @Override
     public void onEnable() {
         simpleVoiceChatBungeecord = new SimpleVoiceChatBungeecord(this);

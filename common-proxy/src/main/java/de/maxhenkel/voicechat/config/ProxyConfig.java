@@ -1,6 +1,7 @@
 package de.maxhenkel.voicechat.config;
 
 import de.maxhenkel.configbuilder.ConfigBuilder;
+import de.maxhenkel.configbuilder.custom.StringMap;
 import de.maxhenkel.configbuilder.entry.ConfigEntry;
 import de.maxhenkel.voicechat.BuildConstants;
 
@@ -9,6 +10,7 @@ public class ProxyConfig {
     public ConfigEntry<Integer> port;
     public ConfigEntry<String> bindAddress;
     public ConfigEntry<String> voiceHost;
+    public ConfigEntry<StringMap> backendHosts;
     public ConfigEntry<Boolean> allowPings;
 
     public ProxyConfig(ConfigBuilder builder) {
@@ -35,6 +37,13 @@ public class ProxyConfig {
                         "This may also include a port, e.g. 'example.com:24454' or just a port, e.g. '24454'",
                         "Do NOT change this value if you don't know what you're doing"
                 );
+
+        backendHosts = builder.entry("backend_hosts", StringMap.of(),
+                "Hostnames or IP addresses of backend voice listeners, keyed by the registered server name.",
+                "Configure an entry for game connections that use Unix sockets.",
+                "The backend supplies its UDP port separately. Enter only the hostname or IP address.",
+                "Example: backend_hosts=\"duels\"=\"duels.internal\",\"lobby\"=\"127.0.0.1\""
+        );
 
         allowPings = builder
                 .booleanEntry("allow_pings", true,

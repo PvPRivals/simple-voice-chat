@@ -48,13 +48,12 @@ public class SimpleVoiceChatBungeecord extends VoiceProxy implements Listener {
             return null;
         }
 
-        SocketAddress socketAddress = server.getSocketAddress();
-        if (socketAddress instanceof InetSocketAddress address) {
-            return address;
+        String name = server.getInfo().getName();
+        InetSocketAddress address = getBackendVoiceAddress(name, server::getSocketAddress);
+        if (address == null) {
+            getLogger().warn("No UDP host for backend '{}'; configure backend_hosts in voicechat-proxy.properties", name);
         }
-
-        getLogger().error("Cannot get socket of server {} because its not using ip:port to connect", server.getInfo().getName());
-        return null;
+        return address;
     }
 
     @Override
@@ -79,7 +78,10 @@ public class SimpleVoiceChatBungeecord extends VoiceProxy implements Listener {
 
     @Override
     public List<BackendServer> getBackendServers() {
-        return ProxyServer.getInstance().getServers().entrySet().stream().map(e -> new BackendServer(e.getKey(), e.getValue().getSocketAddress())).toList();
+        return ProxyServer.getInstance().getServers().entrySet().stream()
+                .map(e -> new BackendServer(e.getKey(), getBackendVoiceAddress(e.getKey(), e.getValue()::getSocketAddress)))
+                .filter(backend -> backend.getAddress() != null)
+                .toList();
     }
 
     public void onProxyInitialization() {

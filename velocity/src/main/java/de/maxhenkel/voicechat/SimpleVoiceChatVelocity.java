@@ -16,6 +16,7 @@ import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.ServerConnection;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
+import com.velocitypowered.api.proxy.server.ServerInfo;
 import de.maxhenkel.voicechat.command.CommandSender;
 import de.maxhenkel.voicechat.logging.JavaLoggingLogger;
 import de.maxhenkel.voicechat.sniffer.IncompatibleVoiceChatException;
@@ -65,7 +66,12 @@ public class SimpleVoiceChatVelocity extends VoiceProxy {
             return null;
         }
 
-        return server.get().getServerInfo().getAddress();
+        ServerInfo info = server.get().getServerInfo();
+        InetSocketAddress address = getBackendVoiceAddress(info.getName(), info::getAddress);
+        if (address == null) {
+            getLogger().warn("No UDP host for backend '{}'; configure backend_hosts in voicechat-proxy.properties", info.getName());
+        }
+        return address;
     }
 
     @Override
@@ -80,7 +86,13 @@ public class SimpleVoiceChatVelocity extends VoiceProxy {
 
     @Override
     public List<BackendServer> getBackendServers() {
-        return proxyServer.getAllServers().stream().map(server -> new BackendServer(server.getServerInfo().getName(), server.getServerInfo().getAddress())).toList();
+        return proxyServer.getAllServers().stream()
+                .map(server -> {
+                    ServerInfo info = server.getServerInfo();
+                    return new BackendServer(info.getName(), getBackendVoiceAddress(info.getName(), info::getAddress));
+                })
+                .filter(backend -> backend.getAddress() != null)
+                .toList();
     }
 
     @Subscribe
